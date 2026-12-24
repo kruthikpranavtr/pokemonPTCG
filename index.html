@@ -1,48 +1,98 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PTCG Deck Lab</title>
-<style>
-*{box-sizing:border-box;margin:0}body{background:#17112e;color:#eef0fb;font:15px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:18px}
-h1{color:#ffd23f}h2{margin:22px 0 8px;font-size:18px;color:#c4b5fd}textarea{width:100%;height:240px;background:#241b47;color:inherit;border:1px solid #8b5cf6;border-radius:12px;padding:12px;font:14px/1.5 monospace}
-button,select{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #8b5cf6;background:#241b47;color:inherit;cursor:pointer;margin:8px 8px 0 0}button{background:#ffd23f;color:#111;font-weight:600}
-.box{background:#241b47;border-radius:12px;padding:14px;margin-top:10px}.muted{color:#a3a9cf}
-</style>
+<meta name="description" content="Check a Pokémon TCG deck list, see opening and Prize odds, and draw real test hands.">
+<meta name="theme-color" content="#17112e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>PTCG Deck Lab</h1>
-<p class="muted">Check a 60-card deck list, see opening-hand odds and draw test hands. Fan-made tool, not affiliated with the game's publisher.</p>
-<h2>Deck list</h2>
-<p class="muted">One card per line: <code>count name</code>. Add <code>*</code> after Basic Pokémon.</p>
-<textarea id="deck" aria-label="Deck list"></textarea>
-<button id="check">Check deck</button><button id="sample">Load example</button>
-<div id="report" class="box" aria-live="polite">Paste a deck and press Check deck.</div>
-<h2>Odds of a card in your opening 7</h2><select id="card" aria-label="Card"></select><div id="odds" class="box">-</div>
-<h2>Test hand</h2><button id="draw">Draw 7</button><div id="hand" class="box">-</div>
-<script>
-const $=id=>document.getElementById(id);
-const SAMPLE=['4 Starter A *','4 Starter B *','4 Starter C *','4 Evolution A','3 Evolution B','4 Search Item','4 Draw Supporter','4 Switch Item','4 Healing Item','3 Stadium','4 Ball Item','18 Basic Energy'].join('\n');
-let deck=[];
-function parse(text){const cards=new Map(),bad=[];for(const raw of text.split('\n')){const line=raw.trim();if(!line)continue;const m=line.match(/^(\d{1,2})\s*x?\s+(.+?)(\s*\*)?$/i);if(!m||!+m[1]){bad.push(line);continue}const name=m[2].trim(),c=cards.get(name.toLowerCase())||{name,count:0,basic:false};c.count+=+m[1];c.basic=c.basic||!!m[3];cards.set(name.toLowerCase(),c)}return{cards:[...cards.values()],bad}}
-// chance of at least one of k copies among n cards drawn from a deck of size N
-function atLeastOne(N,k,n){if(!k||!N)return 0;let none=1;for(let i=0;i<Math.min(n,N);i++)none*=Math.max(0,N-k-i)/(N-i);return 1-none}
-const isBasicEnergy=n=>/^basic\b.*\benergy$/i.test(n);
-function check(){
-  const{cards,bad}=parse($('deck').value);deck=cards;
-  const total=cards.reduce((s,c)=>s+c.count,0),basics=cards.filter(c=>c.basic).reduce((s,c)=>s+c.count,0),issues=[];
-  if(total!==60)issues.push(`Deck has ${total} cards; it needs exactly 60.`);
-  for(const c of cards)if(c.count>4&&!isBasicEnergy(c.name))issues.push(`${c.name}: ${c.count} copies (limit is 4).`);
-  if(!basics)issues.push('No Basic Pokémon marked with *.');
-  if(bad.length)issues.push('Could not read: '+bad.join(', '));
-  const lines=[issues.length?'Problems:':'No problems found.',...issues,`Cards: ${total}. Basic Pokémon: ${basics}.`];
-  if(basics&&total>=7)lines.push(`Mulligan chance (no Basic in opening 7): ${((1-atLeastOne(total,basics,7))*100).toFixed(1)}%`);
-  $('report').replaceChildren(...lines.map(t=>{const p=document.createElement('p');p.textContent=t;return p}));
-  $('card').replaceChildren(...cards.map((c,i)=>new Option(c.name,i)));odds();$('hand').textContent='-';
-}
-function odds(){const c=deck[$('card').value],total=deck.reduce((s,x)=>s+x.count,0);$('odds').textContent=c?`${(atLeastOne(total,c.count,7)*100).toFixed(1)}% to see at least one ${c.name} in 7 cards (before any mulligan).`:'-'}
-function draw(){const pile=deck.flatMap(c=>Array(c.count).fill(c));if(pile.length<7){$('hand').textContent='Check a deck with at least 7 cards first.';return}for(let i=0;i<7;i++){const j=i+Math.floor(Math.random()*(pile.length-i));[pile[i],pile[j]]=[pile[j],pile[i]]}const h=pile.slice(0,7);$('hand').textContent=h.map(c=>c.name).join(', ')+(h.some(c=>c.basic)?'':' (mulligan: no Basic)')}
-$('check').onclick=check;$('card').onchange=odds;$('draw').onclick=draw;$('sample').onclick=()=>{$('deck').value=SAMPLE;check()};
-</script>
+<header>
+  <h1>PTCG Deck Lab</h1>
+  <nav aria-label="Pages">
+    <button type="button" data-tab="deck">Deck</button>
+    <button type="button" data-tab="odds">Odds</button>
+    <button type="button" data-tab="hand">Test hand</button>
+  </nav>
+</header>
+<main>
+  <section id="deck">
+    <div class="two">
+      <div>
+        <div class="row">
+          <label class="grow">Start from a tournament deck<select id="sample"><option value="">Choose…</option></select></label>
+        </div>
+        <label for="text">Your deck list</label>
+        <textarea id="text" spellcheck="false" placeholder="4 Dreepy TWM 128&#10;4 Drakloak TWM 129&#10;…"></textarea>
+        <p class="muted">Paste the list from Pokémon TCG Live (Deck, then Export), or write one card on a line: count and name.</p>
+        <label for="find">Add a card</label>
+        <input id="find" type="search" autocomplete="off" placeholder="Type a card name">
+        <ul id="found" class="found"></ul>
+      </div>
+      <div>
+        <div id="report" class="box" aria-live="polite"></div>
+        <div id="cards"></div>
+        <div class="row">
+          <button type="button" id="copy">Copy list</button>
+          <button type="button" id="share">Copy link</button>
+          <button type="button" id="clear">Empty the deck</button>
+        </div>
+        <h2>Saved decks</h2>
+        <form class="row" id="save"><input id="name" class="grow" placeholder="Name of this deck" aria-label="Name of this deck" maxlength="60" required><button class="main">Save</button></form>
+        <ul id="saved" class="saved"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="odds" hidden>
+    <div class="empty" hidden>Fill in a deck first. <button type="button" data-tab="deck">Go to the deck</button></div>
+    <div class="content">
+      <div class="tiles" id="tiles"></div>
+      <div class="two">
+        <div>
+          <h2>Cards you want early</h2>
+          <p class="muted">Tick one or more cards.</p>
+          <div id="want" class="want"></div>
+        </div>
+        <div>
+          <h2 id="want-title">Chance to have them</h2>
+          <div id="chart"></div>
+          <h2>In the Prize cards</h2>
+          <div id="prizes"></div>
+        </div>
+      </div>
+      <p class="muted">The chances count only hands that you keep: a hand without a Basic Pokémon is drawn again. Search cards and extra draws from cards are not counted, so with good play the real chance is higher.</p>
+    </div>
+  </section>
+
+  <section id="hand" hidden>
+    <div class="empty" hidden>Fill in a deck first. <button type="button" data-tab="deck">Go to the deck</button></div>
+    <div class="content">
+      <div class="row">
+        <button type="button" class="main" id="new">New hand</button>
+        <button type="button" id="draw">Draw a card</button>
+        <button type="button" id="prize">Take a Prize</button>
+        <button type="button" id="search">Search the deck</button>
+        <button type="button" id="undo">Undo</button>
+      </div>
+      <p id="state" class="muted" aria-live="polite"></p>
+      <h2>Hand</h2><div id="z-hand" class="zone"></div>
+      <h2>In play</h2><div id="z-play" class="zone"></div>
+      <h2>Discard pile</h2><div id="z-discard" class="zone"></div>
+      <div id="deck-list" hidden><h2>Deck</h2><p class="muted">Tap a card to take it into your hand. The deck is shuffled when you close it.</p><div id="z-deck" class="zone"></div><button type="button" id="close-deck">Shuffle and close</button></div>
+    </div>
+  </section>
+</main>
+<footer>
+  <p id="source" class="muted"></p>
+  <p class="muted">Fan-made tool, not affiliated with Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
+</footer>
+<div id="menu" class="menu" hidden></div>
+<div id="toast" role="status"></div>
+<script src="deck.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
